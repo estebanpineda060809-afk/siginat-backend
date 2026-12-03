@@ -1,0 +1,451 @@
+// Esquema Prisma equivalente al diseño de SIGINAT (18 tablas + recuperacion de clave) para PostgreSQL (Neon).
+// Si ya creaste la BD con el SQL exportado de dbdiagram, puedes verificar con: npx prisma db pull
+// Si NO has creado la BD, este archivo la crea en Neon con: npx prisma db push
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------- ENUMS
+
+enum user_status {
+  pending
+  active
+  inactive
+  blocked
+}
+
+enum document_type {
+  V
+  E
+  J
+  G
+  P
+}
+
+enum brand_type {
+  brand
+  laboratory
+}
+
+enum batch_status {
+  available
+  depleted
+  expired
+  withdrawn
+}
+
+enum exit_reason {
+  shrinkage
+  expiration
+  damage
+  other
+}
+
+enum alert_type {
+  low_stock
+  near_expiration
+  expired
+}
+
+enum alert_status {
+  pending
+  seen
+  resolved
+}
+
+enum receipt_type {
+  ticket
+  invoice
+}
+
+enum sale_status {
+  completed
+  voided
+}
+
+// ---------------------------------------------------------------- 1. LOGIN
+
+model roles {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique @db.VarChar(50)
+  description String?   @db.VarChar(150)
+  is_active   Boolean   @default(true)
+  created_at  DateTime? @default(now())
+
+  users users[]
+}
+
+model users {
+  id              Int         @id @default(autoincrement())
+  role_id         Int
+  national_id     String      @unique @db.VarChar(15)
+  first_name      String      @db.VarChar(80)
+  last_name       String      @db.VarChar(80)
+  username        String      @unique @db.VarChar(40)
+  password_hash   String      @db.VarChar(255)
+  email           String?     @unique @db.VarChar(100)
+  phone           String?     @db.VarChar(20)
+  status          user_status @default(pending)
+  approved_by     Int?
+  approval_date   DateTime?
+  failed_attempts Int         @default(0)
+  last_login      DateTime?
+  created_at      DateTime?   @default(now())
+  updated_at      DateTime?   @default(now()) @updatedAt
+
+  roles          roles  @relation(fields: [role_id], references: [id])
+  approver       users? @relation("user_approval", fields: [approved_by], references: [id])
+  approved_users users[] @relation("user_approval")
+
+  audit_log             audit_log[]
+  store_settings        store_settings[]
+  stock_entries         stock_entries[]
+  stock_exits           stock_exits[]
+  alerts_resolved       inventory_alerts[]
+  sales_made            sales[]                 @relation("sale_seller")
+  sales_voided          sales[]                 @relation("sale_voider")
+  password_reset_tokens password_reset_tokens[]
+
+  @@index([role_id])
+  @@index([approved_by])
+  @@index([status])
+}
+
+model password_reset_tokens {
+  id         Int       @id @default(autoincrement())
+  user_id    Int
+  code_hash  String    @db.VarChar(255)
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([expires_at])
+}
+
+// ---------------------------------------------------------------- 2. ADMIN
+
+model store_settings {
+  id                    Int       @id @default(autoincrement())
+  store_name            String    @db.VarChar(100)
+  tax_id                String?   @db.VarChar(20)
+  address               String?   @db.VarChar(200)
+  phone                 String?   @db.VarChar(20)
+  email                 String?   @db.VarChar(100)
+  logo_url              String?   @db.VarChar(255)
+  currency              String    @default("VES") @db.VarChar(10)
+  currency_symbol       String?   @default("Bs.") @db.VarChar(5)
+  vat_rate              Decimal   @default(16) @db.Decimal(5, 2)
+  expiry_alert_days     Int       @default(30)
+  ticket_prefix         String?   @default("T-") @db.VarChar(10)
+  invoice_prefix        String?   @default("F-") @db.VarChar(10)
+  ticket_counter        Int       @default(0)
+  invoice_counter       Int       @default(0)
+  receipt_footer_message String?  @db.VarChar(200)
+  updated_by            Int?
+  updated_at            DateTime? @default(now()) @updatedAt
+
+  updater users? @relation(fields: [updated_by], references: [id])
+
+  @@index([updated_by])
+}
+
+model categories {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique @db.VarChar(60)
+  description String? @db.VarChar(150)
+  is_active   Boolean @default(true)
+
+  products products[]
+}
+
+model brands {
+  id             Int        @id @default(autoincrement())
+  name           String     @unique @db.VarChar(80)
+  type           brand_type @default(brand)
+  origin_country String?    @db.VarChar(60)
+  description    String?    @db.VarChar(150)
+  is_active      Boolean    @default(true)
+
+  products products[]
+}
+
+model audit_log {
+  id                 BigInt   @id @default(autoincrement())
+  user_id            Int?
+  attempted_username String?  @db.VarChar(40)
+  action             String   @db.VarChar(40)
+  module             String   @db.VarChar(40)
+  affected_table     String?  @db.VarChar(60)
+  record_id          BigInt?
+  old_values         String?  @db.Text
+  new_values         String?  @db.Text
+  description        String?  @db.VarChar(255)
+  ip_address         String?  @db.VarChar(45)
+  browser            String?  @db.VarChar(150)
+  event_time         DateTime @default(now())
+
+  users users? @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, event_time])
+  @@index([module, action, event_time])
+  @@index([event_time])
+}
+
+// ---------------------------------------------------------------- 3. INVENTORY
+
+model suppliers {
+  id            Int           @id @default(autoincrement())
+  document_type document_type @default(J)
+  tax_id        String        @unique @db.VarChar(20)
+  company_name  String        @db.VarChar(120)
+  contact_name  String?       @db.VarChar(80)
+  phone         String?       @db.VarChar(20)
+  email         String?       @db.VarChar(100)
+  address       String?       @db.VarChar(200)
+  is_active     Boolean       @default(true)
+  created_at    DateTime?     @default(now())
+
+  stock_entries stock_entries[]
+}
+
+model products {
+  id                Int       @id @default(autoincrement())
+  barcode           String    @unique @db.VarChar(50)
+  name              String    @db.VarChar(120)
+  description       String?   @db.Text
+  category_id       Int
+  brand_id          Int
+  presentation      String    @db.VarChar(60)
+  content           String?   @db.VarChar(50)
+  purchase_price    Decimal   @default(0) @db.Decimal(12, 2)
+  sale_price        Decimal   @db.Decimal(12, 2)
+  applies_vat       Boolean   @default(true)
+  minimum_stock     Int       @default(0)
+  current_stock     Int       @default(0)
+  tracks_expiration Boolean   @default(true)
+  is_active         Boolean   @default(true)
+  created_at        DateTime? @default(now())
+  updated_at        DateTime? @default(now()) @updatedAt
+
+  categories categories @relation(fields: [category_id], references: [id])
+  brands     brands     @relation(fields: [brand_id], references: [id])
+
+  batches           batches[]
+  stock_entry_items stock_entry_items[]
+  stock_exits       stock_exits[]
+  inventory_alerts  inventory_alerts[]
+  sale_items        sale_items[]
+
+  @@index([category_id])
+  @@index([brand_id])
+  @@index([is_active, name])
+}
+
+model batches {
+  id               Int          @id @default(autoincrement())
+  product_id       Int
+  batch_number     String       @db.VarChar(40)
+  manufacture_date DateTime?    @db.Date
+  expiration_date  DateTime?    @db.Date
+  entry_date       DateTime     @db.Date
+  initial_quantity Int
+  current_stock    Int
+  unit_cost        Decimal      @default(0) @db.Decimal(12, 2)
+  status           batch_status @default(available)
+
+  products products @relation(fields: [product_id], references: [id])
+
+  stock_entry_items stock_entry_items[]
+  stock_exits       stock_exits[]
+  inventory_alerts  inventory_alerts[]
+  sale_items        sale_items[]
+
+  @@unique([product_id, batch_number])
+  @@index([expiration_date])
+  @@index([product_id, status, expiration_date])
+}
+
+model stock_entries {
+  id              Int       @id @default(autoincrement())
+  supplier_id     Int
+  user_id         Int
+  document_number String?   @db.VarChar(40)
+  received_at     DateTime  @default(now())
+  total_cost      Decimal   @default(0) @db.Decimal(14, 2)
+  notes           String?   @db.VarChar(255)
+  created_at      DateTime? @default(now())
+
+  suppliers suppliers @relation(fields: [supplier_id], references: [id])
+  users     users     @relation(fields: [user_id], references: [id])
+
+  items stock_entry_items[]
+
+  @@index([supplier_id])
+  @@index([user_id])
+}
+
+model stock_entry_items {
+  id         Int     @id @default(autoincrement())
+  entry_id   Int
+  product_id Int
+  batch_id   Int
+  quantity   Int
+  unit_cost  Decimal @db.Decimal(12, 2)
+  subtotal   Decimal @db.Decimal(14, 2)
+
+  stock_entries stock_entries @relation(fields: [entry_id], references: [id])
+  products      products      @relation(fields: [product_id], references: [id])
+  batches       batches       @relation(fields: [batch_id], references: [id])
+
+  @@index([entry_id])
+  @@index([product_id])
+  @@index([batch_id])
+}
+
+model stock_exits {
+  id         Int         @id @default(autoincrement())
+  user_id    Int
+  product_id Int
+  batch_id   Int
+  reason     exit_reason
+  quantity   Int
+  unit_cost  Decimal     @default(0) @db.Decimal(12, 2)
+  exit_date  DateTime    @default(now())
+  notes      String?     @db.VarChar(255)
+
+  users    users    @relation(fields: [user_id], references: [id])
+  products products @relation(fields: [product_id], references: [id])
+  batches  batches  @relation(fields: [batch_id], references: [id])
+
+  @@index([user_id])
+  @@index([product_id])
+  @@index([batch_id])
+}
+
+model inventory_alerts {
+  id              Int          @id @default(autoincrement())
+  alert_type      alert_type
+  product_id      Int
+  batch_id        Int?
+  message         String       @db.VarChar(200)
+  stock_at_alert  Int?
+  expiration_date DateTime?    @db.Date
+  status          alert_status @default(pending)
+  generated_at    DateTime     @default(now())
+  resolved_by     Int?
+  resolved_at     DateTime?
+
+  products products @relation(fields: [product_id], references: [id])
+  batches  batches? @relation(fields: [batch_id], references: [id])
+  resolver users?   @relation(fields: [resolved_by], references: [id])
+
+  @@index([product_id])
+  @@index([batch_id])
+  @@index([resolved_by])
+  @@index([status, alert_type])
+}
+
+// ---------------------------------------------------------------- 4. SALES
+
+model customers {
+  id              Int           @id @default(autoincrement())
+  document_type   document_type @default(V)
+  document_number String        @db.VarChar(20)
+  full_name       String        @db.VarChar(120)
+  phone           String?       @db.VarChar(20)
+  email           String?       @db.VarChar(100)
+  address         String?       @db.VarChar(200)
+  created_at      DateTime?     @default(now())
+
+  sales sales[]
+
+  @@unique([document_type, document_number])
+}
+
+model payment_methods {
+  id                 Int     @id @default(autoincrement())
+  name               String  @unique @db.VarChar(40)
+  requires_reference Boolean @default(false)
+  is_active          Boolean @default(true)
+
+  sale_payments sale_payments[]
+}
+
+model sales {
+  id             Int          @id @default(autoincrement())
+  receipt_number String       @unique @db.VarChar(30)
+  receipt_type   receipt_type @default(ticket)
+  customer_id    Int?
+  user_id        Int
+  sale_date      DateTime     @default(now())
+  subtotal       Decimal      @db.Decimal(14, 2)
+  discount       Decimal      @default(0) @db.Decimal(14, 2)
+  total_tax      Decimal      @default(0) @db.Decimal(14, 2)
+  total          Decimal      @db.Decimal(14, 2)
+  status         sale_status  @default(completed)
+  voided_by      Int?
+  voided_at      DateTime?
+  void_reason    String?      @db.VarChar(200)
+  notes          String?      @db.VarChar(255)
+
+  customers customers? @relation(fields: [customer_id], references: [id])
+  seller    users      @relation("sale_seller", fields: [user_id], references: [id])
+  voider    users?     @relation("sale_voider", fields: [voided_by], references: [id])
+
+  sale_items    sale_items[]
+  sale_payments sale_payments[]
+
+  @@index([sale_date])
+  @@index([status, sale_date])
+  @@index([customer_id])
+  @@index([user_id])
+  @@index([voided_by])
+}
+
+model sale_items {
+  id         Int     @id @default(autoincrement())
+  sale_id    Int
+  product_id Int
+  batch_id   Int
+  quantity   Int
+  unit_price Decimal @db.Decimal(12, 2)
+  tax_rate   Decimal @default(0) @db.Decimal(5, 2)
+  subtotal   Decimal @db.Decimal(14, 2)
+  tax_amount Decimal @default(0) @db.Decimal(14, 2)
+  line_total Decimal @db.Decimal(14, 2)
+
+  sales    sales    @relation(fields: [sale_id], references: [id])
+  products products @relation(fields: [product_id], references: [id])
+  batches  batches  @relation(fields: [batch_id], references: [id])
+
+  @@index([sale_id])
+  @@index([product_id])
+  @@index([batch_id])
+}
+
+model sale_payments {
+  id                Int      @id @default(autoincrement())
+  sale_id           Int
+  payment_method_id Int
+  amount            Decimal  @db.Decimal(14, 2)
+  amount_received   Decimal? @db.Decimal(14, 2)
+  change_amount     Decimal? @default(0) @db.Decimal(14, 2)
+  reference         String?  @db.VarChar(50)
+  bank              String?  @db.VarChar(60)
+  paid_at           DateTime @default(now())
+
+  sales           sales           @relation(fields: [sale_id], references: [id])
+  payment_methods payment_methods @relation(fields: [payment_method_id], references: [id])
+
+  @@index([sale_id])
+  @@index([payment_method_id])
+}

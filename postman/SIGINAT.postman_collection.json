@@ -1,0 +1,282 @@
+{
+  "info": {
+    "name": "SIGINAT API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Coleccion completa SIGINAT (Neon PostgreSQL). Ejecuta primero \"Login admin\" para guardar el token automaticamente en {{token}}."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth y Recuperacion",
+      "item": [
+        {
+          "name": "Roles publicos (registro)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "noauth" },
+            "url": "{{baseUrl}}/api/auth/roles"
+          }
+        },
+        {
+          "name": "Login admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "if (r.token) { pm.collectionVariables.set(\"token\", r.token); }",
+                  "pm.test(\"Login correcto\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin123*\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Registro (queda pendiente)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"national_id\": \"12345678\",\n  \"first_name\": \"Maria\",\n  \"last_name\": \"Perez\",\n  \"username\": \"mperez\",\n  \"password\": \"Clave1234\",\n  \"email\": \"maria@correo.com\",\n  \"phone\": \"04141234567\",\n  \"role_id\": 3\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Olvide mi contrasena (solicitar codigo)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"admin@siginat.local\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/forgot-password"
+          }
+        },
+        {
+          "name": "Verificar codigo de recuperacion",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"admin@siginat.local\",\n  \"code\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/verify-reset-code"
+          }
+        },
+        {
+          "name": "Restablecer contrasena",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"admin@siginat.local\",\n  \"code\": \"123456\",\n  \"new_password\": \"NuevaClave123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/reset-password"
+          }
+        },
+        {
+          "name": "Olvide mi usuario",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "auth": { "type": "noauth" },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@siginat.local\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/forgot-username"
+          }
+        },
+        {
+          "name": "Mi perfil (me)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/me" }
+        },
+        {
+          "name": "Cambiar mi contrasena",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"Admin123*\",\n  \"new_password\": \"Admin1234*\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/change-password"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/auth/logout" }
+        }
+      ]
+    },
+    {
+      "name": "2. Usuarios",
+      "item": [
+        { "name": "Listar usuarios", "request": { "method": "GET", "url": "{{baseUrl}}/api/users" } },
+        { "name": "Listar roles", "request": { "method": "GET", "url": "{{baseUrl}}/api/users/roles" } },
+        { "name": "Aprobar usuario", "request": { "method": "PATCH", "url": "{{baseUrl}}/api/users/2/approve" } },
+        {
+          "name": "Restablecer clave (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"new_password\": \"Temporal123\",\n  \"unlock\": true\n}" },
+            "url": "{{baseUrl}}/api/users/2/reset-password"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Catalogos y Productos",
+      "item": [
+        { "name": "Listar categorias", "request": { "method": "GET", "url": "{{baseUrl}}/api/categories" } },
+        { "name": "Listar marcas", "request": { "method": "GET", "url": "{{baseUrl}}/api/brands" } },
+        { "name": "Listar productos", "request": { "method": "GET", "url": "{{baseUrl}}/api/products?search=&page=1&limit=20" } },
+        { "name": "Buscar producto por codigo de barras", "request": { "method": "GET", "url": "{{baseUrl}}/api/products/barcode/7591234567890" } },
+        {
+          "name": "Crear producto",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"barcode\": \"7591234567890\",\n  \"name\": \"Te verde 20 sobres\",\n  \"category_id\": 2,\n  \"brand_id\": 1,\n  \"presentation\": \"Caja\",\n  \"content\": \"20 sobres\",\n  \"purchase_price\": 2.5,\n  \"sale_price\": 4,\n  \"applies_vat\": true,\n  \"minimum_stock\": 10,\n  \"tracks_expiration\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/products"
+          }
+        },
+        { "name": "Restaurar producto eliminado", "request": { "method": "PATCH", "url": "{{baseUrl}}/api/products/1/restore" } }
+      ]
+    },
+    {
+      "name": "4. Inventario (Proveedores, Lotes, Entradas, Salidas, Alertas)",
+      "item": [
+        { "name": "Listar proveedores", "request": { "method": "GET", "url": "{{baseUrl}}/api/suppliers" } },
+        {
+          "name": "Crear proveedor",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_type\": \"J\",\n  \"tax_id\": \"J-30123456-7\",\n  \"company_name\": \"Distribuidora Natural C.A.\",\n  \"contact_name\": \"Carlos Ruiz\",\n  \"phone\": \"04121234567\"\n}"
+            },
+            "url": "{{baseUrl}}/api/suppliers"
+          }
+        },
+        { "name": "Listar lotes", "request": { "method": "GET", "url": "{{baseUrl}}/api/batches?with_stock=true" } },
+        {
+          "name": "Registrar entrada de mercancia",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplier_id\": 1,\n  \"document_number\": \"FAC-00125\",\n  \"items\": [\n    {\n      \"product_id\": 1,\n      \"batch_number\": \"LOT-2026-01\",\n      \"expiration_date\": \"2027-06-30\",\n      \"quantity\": 50,\n      \"unit_cost\": 2.5\n    }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/api/stock-entries"
+          }
+        },
+        {
+          "name": "Registrar salida de inventario",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"product_id\": 1,\n  \"batch_id\": 1,\n  \"reason\": \"damage\",\n  \"quantity\": 2,\n  \"notes\": \"Caja rota\"\n}"
+            },
+            "url": "{{baseUrl}}/api/stock-exits"
+          }
+        },
+        { "name": "Sincronizar alertas", "request": { "method": "POST", "url": "{{baseUrl}}/api/inventory-alerts/sync" } },
+        { "name": "Listar alertas pendientes", "request": { "method": "GET", "url": "{{baseUrl}}/api/inventory-alerts?status=pending" } }
+      ]
+    },
+    {
+      "name": "5. Ventas, Clientes, Pagos y Configuracion",
+      "item": [
+        { "name": "Listar clientes", "request": { "method": "GET", "url": "{{baseUrl}}/api/customers" } },
+        {
+          "name": "Crear cliente",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"document_type\": \"V\",\n  \"document_number\": \"20123456\",\n  \"full_name\": \"Ana Gomez\",\n  \"phone\": \"04145550101\"\n}"
+            },
+            "url": "{{baseUrl}}/api/customers"
+          }
+        },
+        { "name": "Metodos de pago", "request": { "method": "GET", "url": "{{baseUrl}}/api/payment-methods" } },
+        { "name": "Configuracion de tienda", "request": { "method": "GET", "url": "{{baseUrl}}/api/store-settings" } },
+        {
+          "name": "Registrar venta (FEFO)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"receipt_type\": \"ticket\",\n  \"customer_id\": 1,\n  \"discount\": 0,\n  \"items\": [{ \"product_id\": 1, \"quantity\": 2 }],\n  \"payments\": [{ \"payment_method_id\": 1, \"amount\": 9.28, \"amount_received\": 10 }]\n}"
+            },
+            "url": "{{baseUrl}}/api/sales"
+          }
+        },
+        { "name": "Listar ventas", "request": { "method": "GET", "url": "{{baseUrl}}/api/sales" } },
+        {
+          "name": "Anular venta (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"void_reason\": \"Error en cantidad cobrada\"\n}" },
+            "url": "{{baseUrl}}/api/sales/1/void"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Consultas, Reportes y Auditoria",
+      "item": [
+        { "name": "Dashboard KPIs", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/dashboard" } },
+        { "name": "Reporte de ventas", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/sales" } },
+        { "name": "Productos mas vendidos", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/top-products?limit=10" } },
+        { "name": "Reporte de inventario", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/inventory" } },
+        { "name": "Lotes por vencer / vencidos", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/expirations?days=30" } },
+        { "name": "Kardex de producto", "request": { "method": "GET", "url": "{{baseUrl}}/api/reports/kardex/1" } },
+        { "name": "Bitacora de auditoria", "request": { "method": "GET", "url": "{{baseUrl}}/api/audit-log" } },
+        { "name": "Health (estado servidor y Neon)", "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/health" } }
+      ]
+    }
+  ]
+}
